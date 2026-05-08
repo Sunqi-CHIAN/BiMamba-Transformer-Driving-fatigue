@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>驾驶疲劳智能监测系统 · BiMamba-Transformer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&family=Noto+Sans+SC:wght@300;400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg-void:      #080c10;
+    --bg-panel:     #0d1520;
+    --bg-card:      #111d2b;
+    --border:       #1e3a5a;
+    --border-glow:  #2a6496;
+    --text-primary: #d4e8f7;
+    --text-muted:   #5a7a96;
+    --text-dim:     #2a4a66;
+    --accent-blue:  #00b4d8;
+    --ok:     #00e676;
+    --mild:   #ffd740;
+    --warn:   #ff6d00;
+    --danger: #ff1744;
+    --mono:   'Share Tech Mono', monospace;
+    --ui:     'Rajdhani', sans-serif;
+    --zh:     'Noto Sans SC', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg-void);
+    color: var(--text-primary);
+    font-family: var(--zh);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Subtle grid background */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,180,216,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,180,216,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 28px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(90deg, rgba(0,180,216,0.06), transparent);
+  }
+  .logo {
+    font-family: var(--ui); font-size: 1.1rem; font-weight: 700;
+    letter-spacing: 0.12em; color: var(--accent-blue); text-transform: uppercase;
+  }
+  .logo span { color: var(--text-muted); font-weight: 400; font-size: 0.8rem; margin-left: 10px; }
+  .sys-time { font-family: var(--mono); font-size: 0.85rem; color: var(--text-muted); }
+
+  /* ── Main grid ── */
+  .grid {
+    display: grid;
+    grid-template-columns: 300px 1fr 260px;
+    grid-template-rows: auto 1fr auto;
+    gap: 12px;
+    padding: 14px 18px;
+    max-width: 1600px;
+    margin: 0 auto;
+  }
+
+  /* ── Cards ── */
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 16px;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, var(--border-glow), transparent);
+  }
+  .card-title {
+    font-family: var(--ui); font-size: 0.7rem; font-weight: 600;
+    letter-spacing: 0.18em; color: var(--text-muted); text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+
+  /* ── Fatigue Meter (main indicator) ── */
+  .fatigue-meter {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 16px;
+  }
+  .gauge-wrap { position: relative; width: 200px; height: 200px; }
+  .gauge-svg { width: 100%; height: 100%; transform: rotate(-135deg); }
+  .gauge-arc { fill: none; stroke-width: 16; stroke-linecap: round; transition: stroke-dashoffset 0.8s ease, stroke 0.5s ease; }
+  .gauge-bg  { stroke: var(--border); }
+  .gauge-val { stroke: var(--ok); filter: drop-shadow(0 0 6px currentColor); }
+  .gauge-center {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+  }
+  .gauge-level-num {
+    font-family: var(--mono); font-size: 3.2rem; line-height: 1;
+    color: var(--ok); text-shadow: 0 0 20px currentColor;
+    transition: color 0.5s;
+  }
+  .gauge-label {
+    font-family: var(--ui); font-size: 1rem; font-weight: 700;
+    letter-spacing: 0.1em; margin-top: 4px;
+    color: var(--ok); transition: color 0.5s;
+  }
+  .gauge-conf {
+    font-family: var(--mono); font-size: 0.7rem;
+    color: var(--text-muted); margin-top: 2px;
+  }
+
+  .level-bars { display: flex; gap: 6px; }
+  .level-bar {
+    width: 50px; height: 8px; border-radius: 4px;
+    background: var(--text-dim); transition: background 0.4s, box-shadow 0.4s;
+  }
+  .level-bar.active { box-shadow: 0 0 8px currentColor; }
+  .level-bar:nth-child(1).active { background: var(--ok);    }
+  .level-bar:nth-child(2).active { background: var(--mild);  }
+  .level-bar:nth-child(3).active { background: var(--warn);  }
+  .level-bar:nth-child(4).active { background: var(--danger);}
+
+  .action-box {
+    width: 100%; padding: 10px 14px;
+    border-radius: 5px; border: 1px solid var(--border);
+    font-size: 0.8rem; line-height: 1.5; color: var(--text-primary);
+    background: rgba(0,0,0,0.3);
+    transition: border-color 0.5s, background 0.5s;
+    text-align: center;
+    font-family: var(--zh);
+  }
+
+  /* ── VAD Indicators ── */
+  .vad-card { grid-column: 1; grid-row: 3; }
+  .vad-row { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .vad-label { font-family: var(--mono); font-size: 0.7rem; width: 70px; color: var(--text-muted); }
+  .vad-bar-wrap { flex: 1; height: 6px; background: var(--text-dim); border-radius: 3px; overflow: hidden; }
+  .vad-bar-fill { height: 100%; border-radius: 3px; transition: width 0.6s ease; }
+  .vad-val { font-family: var(--mono); font-size: 0.75rem; width: 38px; text-align: right; }
+
+  /* ── Time-series chart ── */
+  .chart-card {
+    grid-column: 2; grid-row: 1 / 4;
+    display: flex; flex-direction: column;
+  }
+  .chart-wrap { flex: 1; min-height: 0; position: relative; }
+
+  /* ── Demo controls ── */
+  .control-card { grid-column: 3; grid-row: 1; }
+  .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px; }
+  .lvl-btn {
+    padding: 10px 8px; border: 1px solid var(--border);
+    border-radius: 5px; cursor: pointer; text-align: center;
+    font-family: var(--ui); font-size: 0.75rem; font-weight: 600;
+    letter-spacing: 0.06em; text-transform: uppercase;
+    background: var(--bg-panel); color: var(--text-muted);
+    transition: all 0.2s;
+  }
+  .lvl-btn:hover { border-color: var(--border-glow); color: var(--text-primary); }
+  .lvl-btn.active { color: #fff; }
+  .lvl-btn[data-l="0"].active { background: rgba(0,230,118,0.15); border-color: var(--ok);    color: var(--ok);    }
+  .lvl-btn[data-l="1"].active { background: rgba(255,215,64,0.15); border-color: var(--mild);  color: var(--mild);  }
+  .lvl-btn[data-l="2"].active { background: rgba(255,109,0,0.15);  border-color: var(--warn);  color: var(--warn);  }
+  .lvl-btn[data-l="3"].active { background: rgba(255,23,68,0.15);  border-color: var(--danger);color: var(--danger);}
+
+  /* ── Trend card ── */
+  .trend-card { grid-column: 3; grid-row: 2 / 4; }
+  .trend-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .trend-key { font-size: 0.75rem; color: var(--text-muted); font-family: var(--zh); }
+  .trend-val { font-family: var(--mono); font-size: 0.85rem; color: var(--text-primary); }
+  .trend-badge {
+    padding: 3px 10px; border-radius: 20px;
+    font-family: var(--ui); font-size: 0.7rem; font-weight: 700;
+    letter-spacing: 0.1em; text-transform: uppercase;
+  }
+  .badge-worsening { background: rgba(255,23,68,0.15); color: var(--danger); }
+  .badge-stable    { background: rgba(0,180,216,0.15); color: var(--accent-blue); }
+  .badge-improving { background: rgba(0,230,118,0.15); color: var(--ok); }
+
+  /* ── Alert overlay ── */
+  #alert-overlay {
+    display: none;
+    position: fixed; inset: 0; z-index: 999;
+    background: rgba(255,23,68,0.08);
+    pointer-events: none;
+    animation: alertPulse 1s ease-in-out infinite;
+  }
+  #alert-banner {
+    display: none;
+    position: fixed; top: 0; left: 0; right: 0; z-index: 1000;
+    padding: 14px 28px; text-align: center;
+    background: linear-gradient(90deg, var(--danger), #ff6d00, var(--danger));
+    background-size: 200% 100%;
+    animation: gradientShift 2s linear infinite;
+    font-family: var(--ui); font-size: 1rem; font-weight: 700;
+    letter-spacing: 0.1em; color: #fff;
+  }
+  @keyframes alertPulse {
+    0%, 100% { opacity: 0; } 50% { opacity: 1; }
+  }
+  @keyframes gradientShift {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 200% 50%; }
+  }
+
+  /* ── Signal mini-charts ── */
+  .signal-card { grid-column: 2; }
+  .signal-row { display: flex; gap: 8px; margin-bottom: 8px; }
+  .signal-mini { flex: 1; height: 50px; position: relative; }
+  .signal-mini canvas { width: 100% !important; height: 100% !important; }
+  .signal-lbl { font-family: var(--mono); font-size: 0.65rem; color: var(--text-muted); margin-bottom: 3px; }
+
+  /* ── Footer ── */
+  footer {
+    text-align: center; padding: 8px;
+    font-family: var(--mono); font-size: 0.65rem; color: var(--text-dim);
+    border-top: 1px solid var(--border);
+  }
+</style>
+</head>
+<body>
+
+<div id="alert-overlay"></div>
+<div id="alert-banner">🚨 严重疲劳预警 — 请立即靠边停车休息</div>
+
+<header>
+  <div class="logo">
+    驾驶疲劳智能监测系统
+    <span>BiMamba-Transformer · EEG/EOG/EMG</span>
+  </div>
+  <div class="sys-time" id="sys-time">--:--:--</div>
+</header>
+
+<div class="grid">
+
+  <!-- 疲劳仪表 -->
+  <div class="card fatigue-meter">
+    <div class="card-title">疲劳等级</div>
+    <div class="gauge-wrap">
+      <svg class="gauge-svg" viewBox="0 0 200 200">
+        <circle class="gauge-arc gauge-bg" cx="100" cy="100" r="80"
+                stroke-dasharray="376" stroke-dashoffset="94"/>
+        <circle class="gauge-arc gauge-val" id="gauge-arc" cx="100" cy="100" r="80"
+                stroke-dasharray="376" stroke-dashoffset="376"/>
+      </svg>
+      <div class="gauge-center">
+        <div class="gauge-level-num" id="gauge-num">—</div>
+        <div class="gauge-label" id="gauge-name">初始化</div>
+        <div class="gauge-conf" id="gauge-conf">置信度 —</div>
+      </div>
+    </div>
+    <div class="level-bars">
+      <div class="level-bar" id="bar-0"></div>
+      <div class="level-bar" id="bar-1"></div>
+      <div class="level-bar" id="bar-2"></div>
+      <div class="level-bar" id="bar-3"></div>
+    </div>
+    <div class="action-box" id="action-box">系统启动中，正在采集信号...</div>
+  </div>
+
+  <!-- VAD 指标 -->
+  <div class="card vad-card">
+    <div class="card-title">情感维度</div>
+    <div class="vad-row">
+      <div class="vad-label">效价 V</div>
+      <div class="vad-bar-wrap"><div class="vad-bar-fill" id="bar-v" style="width:50%;background:var(--accent-blue)"></div></div>
+      <div class="vad-val" id="val-v">—</div>
+    </div>
+    <div class="vad-row">
+      <div class="vad-label">唤醒度 A</div>
+      <div class="vad-bar-wrap"><div class="vad-bar-fill" id="bar-a" style="width:50%;background:var(--mild)"></div></div>
+      <div class="vad-val" id="val-a">—</div>
+    </div>
+    <div class="vad-row">
+      <div class="vad-label">支配度 D</div>
+      <div class="vad-bar-wrap"><div class="vad-bar-fill" id="bar-d" style="width:50%;background:var(--ok)"></div></div>
+      <div class="vad-val" id="val-d">—</div>
+    </div>
+  </div>
+
+  <!-- 时序图 -->
+  <div class="card chart-card">
+    <div class="card-title">疲劳等级历史曲线</div>
+    <div class="chart-wrap">
+      <canvas id="main-chart"></canvas>
+    </div>
+  </div>
+
+  <!-- Demo 控制 -->
+  <div class="card control-card">
+    <div class="card-title">Demo 模式切换</div>
+    <div class="btn-grid">
+      <button class="lvl-btn active" data-l="0" onclick="setLevel(0)">等级0<br><small>正常警觉</small></button>
+      <button class="lvl-btn" data-l="1" onclick="setLevel(1)">等级1<br><small>轻度疲劳</small></button>
+      <button class="lvl-btn" data-l="2" onclick="setLevel(2)">等级2<br><small>中度疲劳</small></button>
+      <button class="lvl-btn" data-l="3" onclick="setLevel(3)">等级3<br><small>高度疲劳</small></button>
+    </div>
+  </div>
+
+  <!-- 趋势分析 -->
+  <div class="card trend-card">
+    <div class="card-title">趋势分析</div>
+    <div class="trend-row">
+      <div class="trend-key">整体趋势</div>
+      <div id="trend-badge" class="trend-badge badge-stable">STABLE</div>
+    </div>
+    <div class="trend-row">
+      <div class="trend-key">斜率</div>
+      <div class="trend-val" id="trend-slope">—</div>
+    </div>
+    <div class="trend-row">
+      <div class="trend-key">平均等级</div>
+      <div class="trend-val" id="trend-mean">—</div>
+    </div>
+    <div class="trend-row">
+      <div class="trend-key">预警次数</div>
+      <div class="trend-val" id="trend-alerts">—</div>
+    </div>
+    <div class="trend-row">
+      <div class="trend-key">最高等级</div>
+      <div class="trend-val" id="trend-max">—</div>
+    </div>
+  </div>
+
+</div>
+
+<footer>
+  DEAP Dataset · BiMamba-Transformer · EEG/EOG/EMG Multimodal · 专利演示系统 Demo v1.0
+</footer>
+
+<script>
+// ── Constants ────────────────────────────────────────────────────────────────
+const COLORS = ['#00e676','#ffd740','#ff6d00','#ff1744'];
+const NAMES  = ['正常警觉','轻度疲劳','中度疲劳','高度疲劳'];
+
+// ── Main chart ───────────────────────────────────────────────────────────────
+const ctx = document.getElementById('main-chart').getContext('2d');
+const chartData = { labels: [], datasets: [{
+  label: '疲劳等级', data: [],
+  borderColor: '#00b4d8', backgroundColor: 'rgba(0,180,216,0.07)',
+  borderWidth: 2, pointRadius: 3,
+  pointBackgroundColor: [], fill: true, tension: 0.35
+}]};
+
+const mainChart = new Chart(ctx, {
+  type: 'line', data: chartData,
+  options: {
+    responsive: true, maintainAspectRatio: false, animation: { duration: 300 },
+    scales: {
+      y: { min: -0.2, max: 3.5, ticks: {
+            stepSize: 1,
+            callback: v => ['警觉','轻度','中度','高度'][Math.round(v)] || '',
+            color: '#5a7a96', font: { family: 'Rajdhani', size: 11 }
+          }, grid: { color: 'rgba(30,58,90,0.5)' }
+      },
+      x: { ticks: { color: '#5a7a96', maxTicksLimit: 10, font: { family: 'Share Tech Mono', size: 10 }},
+           grid: { color: 'rgba(30,58,90,0.3)' }
+      }
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: { backgroundColor: '#0d1520', borderColor: '#1e3a5a', borderWidth: 1,
+                 titleColor: '#d4e8f7', bodyColor: '#5a7a96',
+                 callbacks: { label: ctx => ` ${NAMES[Math.round(ctx.parsed.y)]}` }
+      }
+    }
+  }
+});
+
+// ── Gauge update ─────────────────────────────────────────────────────────────
+function updateGauge(level, name, conf) {
+  const arc = document.getElementById('gauge-arc');
+  const num = document.getElementById('gauge-num');
+  const lbl = document.getElementById('gauge-name');
+  const cfd = document.getElementById('gauge-conf');
+  const color = COLORS[level];
+
+  // Dash offset: 376 = full circle, 0 = empty
+  // Map level 0-3 to offset 282-0
+  const offset = 282 - (level / 3) * 282;
+  arc.style.strokeDashoffset = offset;
+  arc.style.stroke = color;
+  arc.style.filter = `drop-shadow(0 0 8px ${color})`;
+
+  num.textContent = level;
+  num.style.color = color;
+  num.style.textShadow = `0 0 20px ${color}`;
+  lbl.textContent = name;
+  lbl.style.color = color;
+  cfd.textContent = `置信度 ${(conf * 100).toFixed(0)}%`;
+
+  // Level bars
+  for (let i = 0; i < 4; i++) {
+    const bar = document.getElementById(`bar-${i}`);
+    bar.classList.toggle('active', i <= level);
+  }
+}
+
+// ── Status update ─────────────────────────────────────────────────────────────
+function applyStatus(d) {
+  const level = d.fatigue_level;
+  const color = COLORS[level];
+
+  updateGauge(level, d.fatigue_name, d.confidence);
+
+  // Action box
+  const box = document.getElementById('action-box');
+  box.textContent = d.recommended_action;
+  box.style.borderColor = color + '55';
+  box.style.background = color + '11';
+
+  // VAD bars
+  const vp = d.valence_prob, ap = d.arousal_prob, dp = d.dominance_prob;
+  document.getElementById('bar-v').style.width = (vp*100)+'%';
+  document.getElementById('bar-a').style.width = (ap*100)+'%';
+  document.getElementById('bar-d').style.width = (dp*100)+'%';
+  document.getElementById('val-v').textContent = (vp*100).toFixed(0)+'%';
+  document.getElementById('val-a').textContent = (ap*100).toFixed(0)+'%';
+  document.getElementById('val-d').textContent = (dp*100).toFixed(0)+'%';
+
+  // Chart
+  const ts = d.timestamp ? new Date(d.timestamp*1000).toLocaleTimeString('zh',{hour12:false}) : '';
+  chartData.labels.push(ts);
+  chartData.datasets[0].data.push(level);
+  chartData.datasets[0].pointBackgroundColor.push(color);
+  if (chartData.labels.length > 60) {
+    chartData.labels.shift();
+    chartData.datasets[0].data.shift();
+    chartData.datasets[0].pointBackgroundColor.shift();
+  }
+  mainChart.update('none');
+
+  // Alerts
+  const overlay = document.getElementById('alert-overlay');
+  const banner  = document.getElementById('alert-banner');
+  if (d.alert_required) {
+    overlay.style.display = 'block';
+    banner.style.display  = 'block';
+  } else {
+    overlay.style.display = 'none';
+    banner.style.display  = 'none';
+  }
+}
+
+// ── SSE stream ───────────────────────────────────────────────────────────────
+let evtSource;
+function connectSSE() {
+  evtSource = new EventSource('/api/stream');
+  evtSource.onmessage = e => {
+    try { applyStatus(JSON.parse(e.data)); } catch(err) {}
+  };
+  evtSource.onerror = () => { evtSource.close(); setTimeout(connectSSE, 3000); };
+}
+connectSSE();
+
+// ── Trend polling ─────────────────────────────────────────────────────────────
+function updateTrend() {
+  fetch('/api/trend?window=15').then(r=>r.json()).then(d => {
+    const badge = document.getElementById('trend-badge');
+    const tmap = { worsening: ['恶化中','badge-worsening'], stable: ['稳定','badge-stable'], improving: ['好转中','badge-improving'] };
+    const [txt, cls] = tmap[d.trend] || ['未知','badge-stable'];
+    badge.textContent = txt; badge.className = `trend-badge ${cls}`;
+    document.getElementById('trend-slope').textContent  = (d.slope > 0 ? '+' : '') + d.slope.toFixed(3);
+    document.getElementById('trend-mean').textContent   = d.mean_level?.toFixed(2) ?? '—';
+    document.getElementById('trend-alerts').textContent = d.n_alerts ?? '—';
+    document.getElementById('trend-max').textContent    = NAMES[d.max_level] ?? '—';
+  }).catch(()=>{});
+}
+setInterval(updateTrend, 5000);
+
+// ── Demo control ─────────────────────────────────────────────────────────────
+function setLevel(l) {
+  fetch('/api/set_level', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({level: l}) });
+  document.querySelectorAll('.lvl-btn').forEach(b => b.classList.toggle('active', +b.dataset.l === l));
+}
+
+// ── Clock ─────────────────────────────────────────────────────────────────────
+setInterval(()=>{
+  document.getElementById('sys-time').textContent = new Date().toLocaleTimeString('zh',{hour12:false});
+}, 1000);
+</script>
+</body>
+</html>
